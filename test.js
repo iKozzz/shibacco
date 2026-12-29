@@ -116,6 +116,14 @@ test("генератор: воспроизводимость по seed, проп
     assert.strictEqual(m.items.length, 1);
     assert.strictEqual(m.items[0].percent, 100);
   }
+  const aloneOnly = new Set(gen.db.filter((i) => i.alone).map((i) => i.display));
+  for (const i of gen.db) if (!i.alone) aloneOnly.delete(i.display);
+  assert(aloneOnly.size > 0);
+  for (let seed = 1; seed <= 30; seed++) {
+    for (const m of gen.run({ seed, count: 10 }).mixes) {
+      if (m.items.length > 1) for (const it of m.items) assert(!aloneOnly.has(it.display), `одиночный вкус «${it.display}» попал в микс`);
+    }
+  }
   for (const m of r1.mixes) assert(!("score" in m), "в результат run() не должно быть поля score");
 
   assert.strictEqual(gen.run({ seed: 1, count: 0 }).mixes.length, 1);

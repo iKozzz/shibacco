@@ -68,7 +68,7 @@ function buildDoc(db) {
     const ings = Array.from(r.ings, (s) => ingIdx.get(s)).sort((a, b) => a - b);
     const nameIngs = Array.from(r.name_ings, (s) => ingIdx.get(s)).sort((a, b) => a - b);
     const strength = r.strength || "";
-    const flags = (r.composite ? 1 : 0) | ((r.n_ings | 0) << 1);
+    const flags = (r.composite ? 1 : 0) | (r.alone ? 2 : 0) | ((r.n_ings | 0) << 2);
     return [
       tagMask,
       ings,

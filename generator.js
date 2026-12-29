@@ -287,7 +287,8 @@
           label: brandLabel(brand, line),
           strength: this.strengthsVocab[strIdx] || "",
           composite: !!(flags & 1),
-          nIngs: flags >> 1,
+          alone: !!(flags & 2),
+          nIngs: flags >> 2,
           flavor,
           short,
           display,
@@ -358,7 +359,7 @@
 
     _soloCandidates(db) {
       const res = [];
-      for (let i = 0; i < db.length; i++) if (db[i].solo) res.push(db[i]);
+      for (let i = 0; i < db.length; i++) if (db[i].solo || db[i].alone) res.push(db[i]);
       return res.length ? res : db;
     }
 
@@ -368,7 +369,8 @@
 
       const reqBit = requireTag ? 1 << this.tagsVocab.indexOf(requireTag) : 0;
 
-      if (size === 1) {
+      const multi = db.filter((i) => !i.alone);
+      if (size === 1 || multi.length < 2) {
         let pool = this._soloCandidates(db);
         if (requireTag) {
           const filtered = reqBit ? pool.filter((i) => i.tagMask & reqBit) : [];
@@ -377,6 +379,7 @@
         const pick = rng.choice(pool);
         return { items: [pick], bold: false, parts: [100] };
       }
+      db = multi;
 
       let best = null;
       let anchorsAll = [];

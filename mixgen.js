@@ -335,6 +335,15 @@ function inferStrength(brand, line, strength) {
   return "средний";
 }
 
+const MIX_MARKER_RE = /\s(?:и|с|со|в|and|with)\s|[+\/,&]|микс|mix|коктейл|ассорти|сет\b/i;
+
+// Одиночный вкус без распознанных ингредиентов: короткое название без признаков смеси.
+function isSingleFlavorName(short) {
+  if (MIX_MARKER_RE.test(" " + short + " ")) return false;
+  const words = short.match(WORD_RE) || [];
+  return words.length >= 1 && words.length <= 3;
+}
+
 /**
  * Препроцессинг сырых строк tobacco_flavors.json.
  * Возвращает массив подготовленных объектов (аналог бывшего mixgen.load_db).
@@ -351,13 +360,15 @@ function loadDb(rows) {
     const nameIngs = findIngredientsOrdered(r.flavor);
     const descIngs = findIngredientsOrdered(desc);
     const short = shortName(r.flavor);
+    const alone = nameIngs.length === 0 && isSingleFlavorName(short);
     const row = Object.assign({}, r, { line: lineVal, strength: inferStrength(r.brand, lineVal, r.strength || "") });
     items.push(Object.assign({}, row, {
       tagset: nameTags,
       ings: findIngredients(text),
-      name_ings: new Set(nameIngs.length ? nameIngs : descIngs.slice(0, 2)),
+      name_ings: new Set(nameIngs.length ? nameIngs : alone ? [] : descIngs.slice(0, 2)),
       short,
-      display: displayName(short, nameIngs, descIngs, r.brand).replace(/\s*\[[^\]]+\]$/, ""),
+      alone,
+      display: alone ? short : displayName(short, nameIngs, descIngs, r.brand).replace(/\s*\[[^\]]+\]$/, ""),
       label: brandLabel(r.brand, lineVal),
       complexity: Math.max(1, nameIngs.length || descIngs.slice(0, 3).length),
       n_ings: countComponents(row, short, nameIngs, descIngs),
