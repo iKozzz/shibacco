@@ -1,12 +1,12 @@
 (() => {
-  const BUILD = "10"; // версия локальных ассетов (синхронно с ?v= в index.html)
-  window.__shibaccoBuild = BUILD;
+  // DATA_URL подставляет build.js (имя файла содержит хэш содержимого — работает обычный HTTP-кэш).
+  const DATA_URL = "__DATA_URL__";
   const tg = window.Telegram && window.Telegram.WebApp;
   const inTG = !!(tg && tg.initData);
   const $ = (s) => document.querySelector(s);
   const state = { size: "", style: "", strength: "", tag: "", brands: new Set() };
   const COLORS = ["#ff7a3d", "#ffb067", "#c58cff", "#7fd1a3"];
-  let py = null, busy = false, last = [], view = "gen";
+  let gen = null, busy = false, last = [], view = "gen";
 
   if (inTG) {
     document.body.classList.add("tg");
@@ -66,6 +66,7 @@
     "Уголь и табак — старый добрый союз",
     "В миксе, как в жизни: баланс решает",
   ];
+
   const loader = {
     box: $("#loader"), bar: $("#loadBar"), pct: $("#loadPct"), stage: $("#loadStage"),
     err: $("#loadError"), errText: $("#loadErrorText"), value: 0, _pt: null, _pi: -1,
@@ -102,49 +103,6 @@
     },
   };
   $("#loadRetry").addEventListener("click", () => location.reload());
-
-  // Кэш базы вкусов: маркер = ETag/Last-Modified, перезагрузка только при изменении файла.
-  // Кэшируем и сырую базу, и обработанную (чтобы не повторять тяжёлый препроцессинг).
-  const DB_URL = "tobacco_flavors.json";
-  const RAW_CACHE = "shibacco-db-v1";
-  const PROC_CACHE = "shibacco-proc-v1";
-  async function dbMarker() {
-    try {
-      const head = await fetch(DB_URL, { method: "HEAD", cache: "no-store" });
-      return head.headers.get("etag") || head.headers.get("last-modified");
-    } catch (e) { return null; }
-  }
-  async function cacheRead(name, key) {
-    if (!window.caches) return null;
-    try {
-      const c = await caches.open(name);
-      const hit = await c.match(key);
-      return hit ? await hit.text() : null;
-    } catch (e) { return null; }
-  }
-  async function cacheWrite(name, key, text) {
-    if (!window.caches) return;
-    try {
-      const c = await caches.open(name);
-      for (const k of await c.keys()) await c.delete(k); // держим только актуальную версию
-      await c.put(key, new Response(text, { headers: { "Content-Type": "application/json" } }));
-    } catch (e) {}
-  }
-  async function loadDbRaw(marker) {
-    if (marker) {
-      const key = DB_URL + "?v=" + encodeURIComponent(marker);
-      const hit = await cacheRead(RAW_CACHE, key);
-      if (hit) return hit;
-      const res = await fetch(DB_URL, { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const text = await res.text();
-      await cacheWrite(RAW_CACHE, key, text);
-      return text;
-    }
-    const res = await fetch(DB_URL, { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return await res.text();
-  }
 
   function setReady(text, enabled) {
     document.querySelectorAll(".cta-text").forEach((e) => { e.textContent = text; });
@@ -190,13 +148,24 @@
     });
   }
 
-  // Сохранённые миксы: локальное хранилище браузера (живёт, пока не очищены данные сайта)
+  // Сохранённые миксы: localStorage + Set ключей для O(1) проверок + кэш mixKey на объекте
   const SAVED_KEY = "shibacco-saved-v1";
   const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
-  let saved = (() => { try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } })();
+  const mixKey = (m) => {
+    if (m._key) return m._key;
+    const k = m.items.map((it) => it.label + " " + it.flavor + "#" + it.percent).join("|");
+    Object.defineProperty(m, "_key", { value: k, writable: true, configurable: true, enumerable: false });
+    return k;
+  };
+  let saved = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]");
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  })();
+  let savedKeys = new Set(saved.map(mixKey));
+  const isSaved = (m) => savedKeys.has(mixKey(m));
   const persistSaved = () => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch (e) {} };
-  const mixKey = (m) => m.items.map((it) => it.label + " " + it.flavor + "#" + it.percent).join("|");
-  const isSaved = (m) => saved.some((s) => mixKey(s) === mixKey(m));
   function updateSavedCount() { const b = $("#savedCount"); b.hidden = !saved.length; b.textContent = saved.length; }
 
   const STRENGTH_NUM = { "лёгкий": 1, "средний": 2, "крепкий": 3 };
@@ -211,7 +180,8 @@
     return w ? NUM_STRENGTH[Math.round(sum / w)] : "";
   }
 
-  function cardHTML(m, idx, v) {
+  function cardHTML(m, v) {
+    const key = mixKey(m);
     const name = m.items.map((it) => esc(it.display)).join('<span class="sep">\\</span>');
     const bar = m.items.map((it, i) => `<span style="width:${it.percent}%;background:${COLORS[i]}"></span>`).join("");
     const comps = m.items.map((it, i) => `
@@ -230,12 +200,12 @@
     const meta = `<div class="tags">${stylePill}${strPill}</div>`;
     const filled = v === "saved" || isSaved(m);
     const heartLabel = filled ? "Убрать из сохранённых" : "Сохранить микс";
-    const heart = `<button class="heart${filled ? " on" : ""}" data-key="${esc(mixKey(m))}" aria-label="${heartLabel}" title="${heartLabel}">${HEART_SVG}</button>`;
-    return `<article class="card${m.bold ? " isbold" : ""}">
+    const heart = `<button class="heart${filled ? " on" : ""}" data-key="${esc(key)}" aria-label="${heartLabel}" title="${heartLabel}">${HEART_SVG}</button>`;
+    return `<article class="card${m.bold ? " isbold" : ""}" data-key="${esc(key)}">
       <div class="card-h"><h2 class="mixname">${name}</h2>${pills ? `<div class="tags">${pills}</div>` : ""}</div>
       <div class="bar">${bar}</div>
       ${comps}
-      <div class="card-f">${meta}<span class="card-actions">${heart}<button class="copy" data-i="${idx}" data-view="${v}">${inTG ? "Поделиться" : "Скопировать"}</button></span></div>
+      <div class="card-f">${meta}<span class="card-actions">${heart}<button class="copy" data-key="${esc(key)}" data-view="${v}">${inTG ? "Поделиться" : "Скопировать"}</button></span></div>
     </article>`;
   }
 
@@ -244,7 +214,7 @@
     if (res.error) { box.innerHTML = `<div class="err">${esc(res.error)}</div>`; last = []; updateBottomCta(); return; }
     if (!res.mixes.length) { box.innerHTML = `<div class="empty">Не удалось собрать микс с такими условиями. Попробуйте убрать часть фильтров.</div>`; last = []; updateBottomCta(); return; }
     last = res.mixes;
-    box.innerHTML = last.map((m, i) => cardHTML(m, i, "gen")).join("");
+    box.innerHTML = last.map((m) => cardHTML(m, "gen")).join("");
     updateBottomCta();
   }
 
@@ -260,12 +230,12 @@
   function renderSaved() {
     const box = $("#saved");
     if (!saved.length) { box.innerHTML = '<div class="empty">Пока нет сохранённых миксов. Нажмите на сердечко на карточке после генерации.</div>'; return; }
-    box.innerHTML = saved.map((m, i) => cardHTML(m, i, "saved")).join("");
+    box.innerHTML = saved.map((m) => cardHTML(m, "saved")).join("");
   }
 
   function refreshGenHearts() {
     document.querySelectorAll("#results .heart").forEach((h) => {
-      const on = saved.some((s) => mixKey(s) === h.dataset.key);
+      const on = savedKeys.has(h.dataset.key);
       h.classList.toggle("on", on);
       const label = on ? "Убрать из сохранённых" : "Сохранить микс";
       h.setAttribute("aria-label", label); h.title = label;
@@ -274,17 +244,36 @@
 
   function toggleSave(key) {
     const idx = saved.findIndex((s) => mixKey(s) === key);
+    const savedBox = $("#saved");
     if (idx >= 0) {
-      saved.splice(idx, 1); persistSaved(); updateSavedCount();
+      saved.splice(idx, 1);
+      savedKeys.delete(key);
+      persistSaved(); updateSavedCount();
       toast("Микс удалён из сохранённых"); haptic("soft");
-      if (view === "saved") renderSaved();
+      if (view === "saved") {
+        if (!saved.length) renderSaved();
+        else {
+          for (const el of savedBox.querySelectorAll("article.card")) {
+            if (el.dataset.key === key) { el.remove(); break; }
+          }
+        }
+      }
       refreshGenHearts();
     } else {
       const m = last.find((x) => mixKey(x) === key); if (!m) return;
-      saved.unshift(m); if (saved.length > 200) saved.length = 200;
+      saved.unshift(m);
+      if (saved.length > 200) savedKeys.delete(mixKey(saved.pop()));
+      savedKeys.add(key);
       persistSaved(); updateSavedCount();
       toast("Микс сохранён"); haptic("medium");
-      if (view === "saved") renderSaved();
+      if (view === "saved") {
+        if (!savedBox.querySelector("article.card")) renderSaved();
+        else {
+          savedBox.insertAdjacentHTML("afterbegin", cardHTML(m, "saved"));
+          const cards = savedBox.querySelectorAll("article.card");
+          for (let i = saved.length; i < cards.length; i++) cards[i].remove();
+        }
+      }
       refreshGenHearts();
     }
   }
@@ -311,8 +300,9 @@
     const h = e.target.closest(".heart");
     if (h) { toggleSave(h.dataset.key); return; }
     const b = e.target.closest(".copy"); if (!b) return;
+    const key = b.dataset.key;
     const list = b.dataset.view === "saved" ? saved : last;
-    const m = list[+b.dataset.i]; if (!m) return;
+    const m = list.find((x) => mixKey(x) === key); if (!m) return;
     const txt = `Микс Shibacco: ${m.line}\n${mixText(m)}`;
     if (inTG) { tg.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(" ") + "&text=" + encodeURIComponent(txt)); return; }
     try { await navigator.clipboard.writeText(txt); toast("Микс скопирован"); }
@@ -325,25 +315,30 @@
   $("#results").addEventListener("click", onCardClick);
   $("#saved").addEventListener("click", onCardClick);
 
-  async function generate() {
-    if (!py || busy) return;
+  function generate() {
+    if (!gen || busy) return;
     busy = true; haptic("medium");
-    setReady("Подбираю…", false);
-    $("#results").innerHTML = '<div class="skel"></div><div class="skel"></div>';
-    await new Promise((r) => setTimeout(r, 30));
     try {
-      const opts = { size: state.size ? +state.size : null, style: state.style, strength: state.strength, tag: state.tag, brands: [...state.brands], count: 5 };
-      py.globals.set("_opts", JSON.stringify(opts));
-      const out = await py.runPythonAsync("bridge.run(_opts)");
+      const opts = {
+        size: state.size ? +state.size : null,
+        style: state.style,
+        strength: state.strength,
+        tag: state.tag,
+        brands: [...state.brands],
+        count: 5,
+      };
+      const res = gen.run(opts);
       setView("gen");
-      renderGen(JSON.parse(out));
+      renderGen(res);
       if (last.length) scrollToListTop();
       try { inTG && tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
     } catch (err) {
       console.error(err);
       $("#results").innerHTML = `<div class="err">Ошибка генерации: ${esc(err.message || err)}</div>`;
+    } finally {
+      busy = false;
+      setReady("Ещё миксы", true);
     }
-    busy = false; setReady("Ещё миксы", true);
   }
   $("#go").addEventListener("click", generate);
   $("#goBottom").addEventListener("click", generate);
@@ -351,29 +346,17 @@
   async function boot() {
     try {
       loader.startPhrases();
-      loader.set(3);
-      const marker = await dbMarker();
-      const procKey = marker ? "processed.json?v=" + BUILD + "_" + encodeURIComponent(marker) : null;
-      const proc = procKey ? await cacheRead(PROC_CACHE, procKey) : null;
       loader.set(10);
-      const srcP = fetch("mixgen.py?v=" + BUILD).then((r) => r.text()).then((t) => { loader.set(14); return t; });
-      const bridgeP = fetch("bridge.py?v=" + BUILD).then((r) => r.text()).then((t) => { loader.set(18); return t; });
-      const pyoP = loadPyodide().then((p) => { loader.set(60); return p; });
-      const dbP = proc ? Promise.resolve(null) : loadDbRaw(marker).then((t) => { loader.set(30); return t; });
-      const [pyo, src, bridge, db] = await Promise.all([pyoP, srcP, bridgeP, dbP]);
-      pyo.FS.writeFile("/home/pyodide/mixgen.py", src);
-      pyo.FS.writeFile("/home/pyodide/bridge.py", bridge);
-      if (proc) pyo.FS.writeFile("/home/pyodide/processed.json", proc);
-      else pyo.FS.writeFile("/home/pyodide/tobacco_flavors.json", db);
+      const res = await fetch(DATA_URL);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      loader.set(45);
+      const doc = await res.json();
       loader.set(70);
-      await pyo.runPythonAsync("import sys; sys.path.insert(0, '/home/pyodide'); import bridge");
-      loader.set(85);
-      if (!proc && procKey) {
-        try { await cacheWrite(PROC_CACHE, procKey, pyo.runPython("bridge.processed_json()")); } catch (e) {}
-      }
-      loader.set(92);
-      const meta = JSON.parse(pyo.runPython("bridge.meta()"));
-      py = pyo;
+      // Даём браузеру кадр отрисовать прогресс перед синхронной гидрацией базы
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      gen = new ShibaccoGen.MixGenerator(doc);
+      const meta = gen.meta;
+      loader.set(95);
       $("#dbinfo").textContent = `${meta.total.toLocaleString("ru-RU")} вкусов · ${meta.brands.length} брендов`;
       buildChips(meta);
       $("#results").innerHTML = '<div class="empty">Выберите параметры и нажмите «Собрать микс».</div>';
