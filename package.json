@@ -5,6 +5,7 @@
   "description": "Shibacco — генератор кальянных миксов на чистом JS (без Python и Pyodide)",
   "scripts": {
     "build": "node build.js",
+    "update": "node update.js",
     "test": "node test.js"
   }
 }
