@@ -124,6 +124,15 @@ test("генератор: воспроизводимость по seed, проп
       if (m.items.length > 1) for (const it of m.items) assert(!aloneOnly.has(it.display), `одиночный вкус «${it.display}» попал в микс`);
     }
   }
+  for (let seed = 1; seed <= 20; seed++) {
+    const rng = new PyRandom(seed);
+    for (let k = 0; k < 10; k++) {
+      const m = gen.generateMix(gen.db, rng, 3, null, null);
+      if (m.items.length < 2) continue;
+      const comp = m.items.filter((i) => i.composite).length;
+      assert(comp === 0 || (comp === 1 && m.items.length === 2), "мономиксы нельзя сочетать между собой и в миксах из 3+ вкусов");
+    }
+  }
   for (const m of r1.mixes) assert(!("score" in m), "в результат run() не должно быть поля score");
 
   assert.strictEqual(gen.run({ seed: 1, count: 0 }).mixes.length, 1);

@@ -337,6 +337,11 @@ function inferStrength(brand, line, strength) {
 
 const MIX_MARKER_RE = /\s(?:и|с|со|в|and|with)\s|[+\/,&]|микс|mix|коктейл|ассорти|сет\b/i;
 
+// Мономикс — готовая сборка нескольких вкусов в одной позиции (название с 2+ ингредиентами или признаком смеси).
+function isMonoMix(short, nameIngs) {
+  return nameIngs.length >= 2 || MIX_MARKER_RE.test(" " + short + " ");
+}
+
 // Одиночный вкус без распознанных ингредиентов: короткое название без признаков смеси.
 function isSingleFlavorName(short) {
   if (MIX_MARKER_RE.test(" " + short + " ")) return false;
@@ -372,7 +377,7 @@ function loadDb(rows) {
       label: brandLabel(r.brand, lineVal),
       complexity: Math.max(1, nameIngs.length || descIngs.slice(0, 3).length),
       n_ings: countComponents(row, short, nameIngs, descIngs),
-      composite: !isSimpleFlavor(r.flavor, short, nameIngs, desc),
+      composite: isMonoMix(short, nameIngs),
     }));
   }
   return items.filter((i) => i.tagset.size > 0);
