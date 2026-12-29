@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /*
- * Офлайн-сборка фронтенда Shibacco (чистый Node.js, без npm-зависимостей и Python).
+ * Офлайн-сборка базы для фронтенда Shibacco (чистый Node.js, без npm-зависимостей и Python).
  *
- * Препроцессит tobacco_flavors.json (mixgen.js -> loadDb) в компактный data-<hash>.json
- * и раскладывает app-<hash>.js, generator-<hash>.js, style-<hash>.css с хэшем содержимого
- * в имени (обычный HTTP-кэш без ?v=, no-store и Cache API), обновляя ссылки в index.html.
+ * Препроцессит tobacco_flavors.json (mixgen.js -> loadDb) в компактный data.json.
+ * JS и CSS не требуют сборки — браузер сразу грузит app.js, generator.js и style.css.
  *
  * Запуск: node build.js   (или npm run build)
  */
@@ -12,7 +11,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
 const zlib = require("zlib");
 
 const { loadDb, compatMatrix, CLASSIC, CLASH, G } = require("./mixgen.js");
@@ -103,77 +101,19 @@ function buildDoc(db) {
   };
 }
 
-function hash10(buf) {
-  return crypto.createHash("sha256").update(buf).digest("hex").slice(0, 10);
-}
-
-function writeIfChanged(filePath, content) {
-  const raw = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
-  if (fs.existsSync(filePath) && fs.readFileSync(filePath).equals(raw)) return;
-  fs.writeFileSync(filePath, raw);
-}
-
-function cleanOld(pattern, keepName) {
-  for (const name of fs.readdirSync(HERE)) {
-    if (name !== keepName && pattern.test(name)) {
-      fs.unlinkSync(path.join(HERE, name));
-    }
-  }
-}
-
-function subOnce(regex, repl, text, label) {
-  const matches = text.match(new RegExp(regex.source, regex.flags.includes("g") ? regex.flags : regex.flags + "g")) || [];
-  if (matches.length !== 1) {
-    throw new Error(`Ожидалось 1 совпадение для ${label || regex}, получено ${matches.length}`);
-  }
-  return text.replace(regex, () => repl);
-}
-
 function main() {
   const rows = JSON.parse(fs.readFileSync(RAW_DB_PATH, "utf8"));
   const db = loadDb(rows);
   const doc = buildDoc(db);
 
   const dataText = JSON.stringify(doc);
-  const dataName = `data-${hash10(Buffer.from(dataText, "utf8"))}.json`;
-  writeIfChanged(path.join(HERE, dataName), dataText);
+  const outPath = path.join(HERE, "data.json");
+  const prev = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : null;
+  if (prev !== dataText) fs.writeFileSync(outPath, dataText);
 
-  const appSrc = fs.readFileSync(path.join(HERE, "app.js"), "utf8");
-  const appBuilt = subOnce(
-    /const DATA_URL = "__DATA_URL__";/,
-    `const DATA_URL = "${dataName}";`,
-    appSrc,
-    "DATA_URL marker в app.js"
-  );
-  const appName = `app-${hash10(Buffer.from(appBuilt, "utf8"))}.js`;
-  writeIfChanged(path.join(HERE, appName), appBuilt);
-
-  const genText = fs.readFileSync(path.join(HERE, "generator.js"), "utf8");
-  const genName = `generator-${hash10(Buffer.from(genText, "utf8"))}.js`;
-  writeIfChanged(path.join(HERE, genName), genText);
-
-  const cssText = fs.readFileSync(path.join(HERE, "style.css"), "utf8");
-  const cssName = `style-${hash10(Buffer.from(cssText, "utf8"))}.css`;
-  writeIfChanged(path.join(HERE, cssName), cssText);
-
-  const indexPath = path.join(HERE, "index.html");
-  let html = fs.readFileSync(indexPath, "utf8");
-  html = subOnce(/href="style(?:-[0-9a-f]{10})?\.css"/, `href="${cssName}"`, html);
-  html = subOnce(/src="generator(?:-[0-9a-f]{10})?\.js"/, `src="${genName}"`, html);
-  html = subOnce(/src="app(?:-[0-9a-f]{10})?\.js"/, `src="${appName}"`, html);
-  writeIfChanged(indexPath, html);
-
-  cleanOld(/^data-[0-9a-f]{10}\.json$/, dataName);
-  cleanOld(/^app-[0-9a-f]{10}\.js$/, appName);
-  cleanOld(/^generator-[0-9a-f]{10}\.js$/, genName);
-  cleanOld(/^style-[0-9a-f]{10}\.css$/, cssName);
-
-  console.log("Собрано:");
-  for (const name of [dataName, genName, appName, cssName]) {
-    const raw = fs.readFileSync(path.join(HERE, name));
-    const gz = zlib.gzipSync(raw, { level: 9 });
-    console.log(`  ${name}: ${Math.floor(raw.length / 1024)} КБ raw, ${Math.floor(gz.length / 1024)} КБ gzip`);
-  }
+  const raw = Buffer.from(dataText, "utf8");
+  const gz = zlib.gzipSync(raw, { level: 9 });
+  console.log(`data.json: ${Math.floor(raw.length / 1024)} КБ raw, ${Math.floor(gz.length / 1024)} КБ gzip`);
   console.log(`Всего позиций в базе: ${db.length}, вкусовых тегов: ${doc.tags.length}`);
 }
 

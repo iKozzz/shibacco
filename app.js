@@ -1,6 +1,6 @@
 (() => {
-  // DATA_URL подставляет build.js (имя файла содержит хэш содержимого — работает обычный HTTP-кэш).
-  const DATA_URL = "__DATA_URL__";
+  // Компактная база собирается офлайн (node build.js) из tobacco_flavors.json
+  const DATA_URL = "data.json";
   const tg = window.Telegram && window.Telegram.WebApp;
   const inTG = !!(tg && tg.initData);
   const $ = (s) => document.querySelector(s);

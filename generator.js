@@ -1,6 +1,6 @@
 /*
  * Shibacco — генератор миксов на чистом JS для браузера (без Pyodide и Python в рантайме).
- * Работает с предобработанными офлайн данными (data-<hash>.json, собирается node build.js).
+ * Работает с предобработанными офлайн данными (data.json, собирается node build.js).
  * PRNG — MT19937 (формат seed и выборка как в Python random.Random), round2 — half-to-even:
  * сохраняет воспроизводимость выдачи по seed.
  */

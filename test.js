@@ -7,7 +7,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
 const assert = require("assert");
 
 const { MixGenerator, PyRandom, round2, brandLabel } = require("./generator.js");
@@ -15,7 +14,6 @@ const { loadDb, G, compatMatrix } = require("./mixgen.js");
 const { buildDoc } = require("./build.js");
 
 const HERE = __dirname;
-const hash10 = (buf) => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 10);
 
 let passed = 0;
 function test(name, fn) {
@@ -27,43 +25,27 @@ function test(name, fn) {
 
 console.log("Проверки Shibacco:");
 
-// 1. Целостность и согласованность собранных артефактов
-test("хэшированные файлы соответствуют хэшам в именах и ссылкам в index.html", () => {
+// 1. Целостность ссылок и отсутствие лишних артефактов сборки
+test("index.html и app.js ссылаются на обычные файлы, дублей и сторонних SDK нет", () => {
   const html = fs.readFileSync(path.join(HERE, "index.html"), "utf8");
   assert(!html.includes("telegram-web-app.js"), "в index.html остался Telegram SDK");
   assert(!html.toLowerCase().includes("pyodide"), "в index.html остался Pyodide");
   assert(!html.includes("?v="), "в index.html остался ?v= cache-busting");
-  assert(!html.includes('src="app.js"'), "index.html должен ссылаться на хэшированный app-<hash>.js");
-  assert(!html.includes('src="generator.js"'), "index.html должен ссылаться на хэшированный generator-<hash>.js");
+  assert(html.includes('href="style.css"'), "index.html должен подключать style.css");
+  assert(html.includes('src="generator.js"'), "index.html должен подключать generator.js");
+  assert(html.includes('src="app.js"'), "index.html должен подключать app.js");
 
-  const cssMatch = /href="(style-[0-9a-f]{10}\.css)"/.exec(html);
-  const genMatch = /src="(generator-[0-9a-f]{10}\.js)"/.exec(html);
-  const appMatch = /src="(app-[0-9a-f]{10}\.js)"/.exec(html);
-  assert(cssMatch && genMatch && appMatch, "index.html не содержит все хэшированные ресурсы");
+  const appSrc = fs.readFileSync(path.join(HERE, "app.js"), "utf8");
+  assert(appSrc.includes('const DATA_URL = "data.json";'), "app.js должен загружать data.json");
+  assert(fs.existsSync(path.join(HERE, "data.json")), "отсутствует data.json — запустите npm run build");
 
-  for (const name of [cssMatch[1], genMatch[1], appMatch[1]]) {
-    const buf = fs.readFileSync(path.join(HERE, name));
-    const expectedHash = name.match(/-([0-9a-f]{10})\./)[1];
-    assert.strictEqual(hash10(buf), expectedHash, `хэш ${name} не совпадает с содержимым`);
-  }
-
-  const appBuf = fs.readFileSync(path.join(HERE, appMatch[1]), "utf8");
-  const dataMatch = /const DATA_URL = "(data-[0-9a-f]{10}\.json)";/.exec(appBuf);
-  assert(dataMatch, "app-<hash>.js не содержит подставленный DATA_URL");
-  const dataBuf = fs.readFileSync(path.join(HERE, dataMatch[1]));
-  assert.strictEqual(hash10(dataBuf), dataMatch[1].match(/-([0-9a-f]{10})\./)[1], "хэш data не совпадает с именем");
-
-  // Не должно оставаться старых осиротевших хэшированных файлов
-  const refs = new Set([cssMatch[1], genMatch[1], appMatch[1], dataMatch[1]]);
   for (const f of fs.readdirSync(HERE)) {
-    if (/^(data|app|generator|style)-[0-9a-f]{10}\.(json|js|css)$/.test(f)) {
-      assert(refs.has(f), `осиротевший файл сборки: ${f}`);
-    }
+    assert(!/^(data|app|generator|style)-[0-9a-f]{10}\.(json|js|css)$/.test(f), `остался хэшированный дубль: ${f}`);
   }
 });
 
 let doc;
-test("препроцессинг loadDb + buildDoc совпадает с сохранённым data-<hash>.json", () => {
+test("препроцессинг loadDb + buildDoc совпадает с сохранённым data.json", () => {
   const rows = JSON.parse(fs.readFileSync(path.join(HERE, "tobacco_flavors.json"), "utf8"));
   const db = loadDb(rows);
   assert.strictEqual(db.length, 2179, "ожидалось 2179 подготовленных позиций");
@@ -76,8 +58,8 @@ test("препроцессинг loadDb + buildDoc совпадает с сох�
   assert.strictEqual(typeof brandLabel("Хyлиган", "Хyлиган"), "string");
 
   const builtDoc = buildDoc(db);
-  doc = JSON.parse(fs.readFileSync(path.join(HERE, fs.readdirSync(HERE).find((f) => /^data-[0-9a-f]{10}\.json$/.test(f))), "utf8"));
-  assert.deepStrictEqual(builtDoc, doc, "data-<hash>.json устарел — запустите node build.js");
+  doc = JSON.parse(fs.readFileSync(path.join(HERE, "data.json"), "utf8"));
+  assert.deepStrictEqual(builtDoc, doc, "data.json устарел — запустите node build.js");
   assert.deepStrictEqual(compatMatrix(), doc.compat, "compat матрица не совпадает с mixgen.js");
   assert.deepStrictEqual(G, doc.tags);
 });
