@@ -196,7 +196,7 @@
           ${it.description ? `<div class="comp-d">${esc(it.description)}</div>` : ""}
         </div>
       </div>`).join("");
-    const pills = [m.items.length === 1 ? '<span class="pill solo">соло</span>' : "", m.score != null ? `<span class="pill" title="Совместимость">${m.score}</span>` : ""].join("");
+    const pills = m.items.length === 1 ? '<span class="pill solo">соло</span>' : "";
     const stylePill = m.bold ? '<span class="pill bold">смелый</span>' : '<span class="pill classic">классика</span>';
     const str = mixStrength(m);
     const strPill = str ? `<span class="pill">${esc(str)}</span>` : "";

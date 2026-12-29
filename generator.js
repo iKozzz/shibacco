@@ -375,7 +375,7 @@
           if (filtered.length) pool = filtered;
         }
         const pick = rng.choice(pool);
-        return { items: [pick], bold: false, score: null, parts: [100] };
+        return { items: [pick], bold: false, parts: [100] };
       }
 
       let best = null;
@@ -477,15 +477,14 @@
         const pool = simpleDb.length ? simpleDb : db;
         const k = Math.max(1, Math.min(size, pool.length));
         const picked = rng.sample(pool, k);
-        if (k === 1) return { items: picked, bold: false, score: null, parts: [100] };
-        return { items: picked, bold: !!bold, score: null, parts: proportions(k, rng) };
+        if (k === 1) return { items: picked, bold: false, parts: [100] };
+        return { items: picked, bold: !!bold, parts: proportions(k, rng) };
       }
       const mix = best[0];
-      const mscore = best[1];
       let hasComp = false;
       for (let i = 0; i < mix.length; i++) if (mix[i].composite) hasComp = true;
       const parts = hasComp ? rng.choice([[60, 40], [70, 30]]) : proportions(mix.length, rng);
-      return { items: mix, bold, score: round2(mscore), parts };
+      return { items: mix, bold, parts };
     }
 
     run(opts) {
@@ -544,7 +543,6 @@
         out.push({
           line: m.items.map((it) => `${it.display} [${it.label}]`).join(" \\ "),
           bold: m.bold,
-          score: m.score,
           items,
         });
       }

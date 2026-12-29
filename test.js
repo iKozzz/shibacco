@@ -115,8 +115,8 @@ test("генератор: воспроизводимость по seed, проп
   for (const m of soloRun.mixes) {
     assert.strictEqual(m.items.length, 1);
     assert.strictEqual(m.items[0].percent, 100);
-    assert.strictEqual(m.score, null);
   }
+  for (const m of r1.mixes) assert(!("score" in m), "в результат run() не должно быть поля score");
 
   assert.strictEqual(gen.run({ seed: 1, count: 0 }).mixes.length, 1);
   assert(gen.run({ seed: 1, count: 1000 }).mixes.length <= 20);
