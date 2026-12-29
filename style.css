@@ -49,7 +49,7 @@ body.tg .cta{display:none}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
 .mixname{font-family:var(--font-d);font-weight:500;font-size:17px;line-height:1.3;letter-spacing:-.01em}
 .mixname .sep{color:var(--faint);margin:0 4px}
-.tags{display:flex;gap:6px;flex-shrink:0}
+.tags{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .pill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface2);color:var(--muted);white-space:nowrap}
 .pill.bold{color:var(--bold);background:rgba(197,140,255,.12)}
 .pill.classic{color:var(--ok);background:rgba(127,209,163,.12)}
@@ -63,7 +63,11 @@ body.tg .cta{display:none}
 .comp-l{color:var(--muted);font-size:13px}
 .comp-d{color:var(--faint);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
-.copy{color:var(--ember2);font-weight:500;padding:4px 0}
+.copy{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:-3px -6px -3px 0;border-radius:8px;color:var(--muted);transition:color .15s,background .15s,transform .1s}
+.copy:hover{color:var(--ember2);background:rgba(255,122,61,.08)}
+.copy:active{transform:scale(.9)}
+.copy svg{width:17px;height:17px}
+.copy.ok{color:var(--ok)}
 .results[hidden]{display:none}
 .tabs{display:flex;gap:2px;margin-top:18px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px;scroll-margin-top:12px}
 .cta-bottom{margin-top:16px}

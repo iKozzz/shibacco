@@ -151,6 +151,9 @@
   // Сохранённые миксы: localStorage + Set ключей для O(1) проверок + кэш mixKey на объекте
   const SAVED_KEY = "shibacco-saved-v1";
   const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+  const SVG_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+  const COPY_SVG = `<svg ${SVG_ATTRS}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+  const CHECK_SVG = `<svg ${SVG_ATTRS}><path d="M20 6 9 17l-5-5"/></svg>`;
   const mixKey = (m) => {
     if (m._key) return m._key;
     const k = m.items.map((it) => it.label + " " + it.flavor + "#" + it.percent).join("|");
@@ -201,11 +204,13 @@
     const filled = v === "saved" || isSaved(m);
     const heartLabel = filled ? "Убрать из сохранённых" : "Сохранить микс";
     const heart = `<button class="heart${filled ? " on" : ""}" data-key="${esc(key)}" aria-label="${heartLabel}" title="${heartLabel}">${HEART_SVG}</button>`;
+    const copyLabel = inTG ? "Поделиться" : "Скопировать микс";
+    const copyBtn = `<button class="copy" data-key="${esc(key)}" data-view="${v}" aria-label="${copyLabel}" title="${copyLabel}">${COPY_SVG}</button>`;
     return `<article class="card${m.bold ? " isbold" : ""}" data-key="${esc(key)}">
-      <div class="card-h"><h2 class="mixname">${name}</h2>${pills ? `<div class="tags">${pills}</div>` : ""}</div>
+      <div class="card-h"><h2 class="mixname">${name}</h2><div class="tags">${pills}${copyBtn}</div></div>
       <div class="bar">${bar}</div>
       ${comps}
-      <div class="card-f">${meta}<span class="card-actions">${heart}<button class="copy" data-key="${esc(key)}" data-view="${v}">${inTG ? "Поделиться" : "Скопировать"}</button></span></div>
+      <div class="card-f">${meta}<span class="card-actions">${heart}</span></div>
     </article>`;
   }
 
@@ -296,6 +301,17 @@
     return m.items.map((it) => `${it.percent}% ${it.label} — ${it.flavor}`).join("\n");
   }
 
+  function flashCopied(b) {
+    clearTimeout(b._copyTimer);
+    b.classList.add("ok");
+    b.innerHTML = CHECK_SVG;
+    b._copyTimer = setTimeout(() => {
+      b.classList.remove("ok");
+      b.innerHTML = COPY_SVG;
+      b._copyTimer = null;
+    }, 1200);
+  }
+
   async function onCardClick(e) {
     const h = e.target.closest(".heart");
     if (h) { toggleSave(h.dataset.key); return; }
@@ -305,10 +321,10 @@
     const m = list.find((x) => mixKey(x) === key); if (!m) return;
     const txt = `Микс Shibacco: ${m.line}\n${mixText(m)}`;
     if (inTG) { tg.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(" ") + "&text=" + encodeURIComponent(txt)); return; }
-    try { await navigator.clipboard.writeText(txt); toast("Микс скопирован"); }
+    try { await navigator.clipboard.writeText(txt); flashCopied(b); toast("Микс скопирован"); }
     catch (err) {
       const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); toast("Микс скопирован"); } catch (e2) { toast("Не удалось скопировать"); }
+      try { document.execCommand("copy"); flashCopied(b); toast("Микс скопирован"); } catch (e2) { toast("Не удалось скопировать"); }
       ta.remove();
     }
   }
