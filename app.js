@@ -325,7 +325,7 @@
         strength: state.strength,
         tag: state.tag,
         brands: [...state.brands],
-        count: 5,
+        count: 25,
       };
       const res = gen.run(opts);
       setView("gen");
