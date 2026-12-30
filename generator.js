@@ -203,6 +203,8 @@
   const SIZE_WEIGHTS_VALS = [15, 40, 35, 10];
   const MIN_SCORE = { false: 2.0, true: 1.6 };
   const COMPOSITE_MIN = { false: 3.0, true: 2.6 };
+  const PREF_POOL = 5;
+  const PREF_POOL_MAX = 150;
   const PROPORTION_PRESETS = {
     1: [[100]],
     2: [[50, 50], [60, 40], [70, 30]],
@@ -278,6 +280,7 @@
           id: idx,
           tagMask,
           tags: tagIndices,
+          tagNames: tagIndices.map((i) => this.tagsVocab[i]),
           ings,
           nameIngs,
           brand,
@@ -490,6 +493,63 @@
       return { items: mix, bold, parts };
     }
 
+    findItem(label, flavor) {
+      if (!this._byKey) {
+        this._byKey = new Map();
+        for (const d of this.db) this._byKey.set(d.label + "\u0000" + d.flavor, d);
+      }
+      return this._byKey.get(label + "\u0000" + flavor) || null;
+    }
+
+    _tagVec(items, w) {
+      const v = {};
+      for (let i = 0; i < items.length; i++) {
+        for (const t of items[i].tagNames) v[t] = (v[t] || 0) + w[i];
+      }
+      return v;
+    }
+
+    _similarity(items, w, profile) {
+      const v = this._tagVec(items, w);
+      let dot = 0, nv = 0, np = 0;
+      for (const t in v) {
+        nv += v[t] * v[t];
+        if (profile[t]) dot += v[t] * profile[t];
+      }
+      for (const t in profile) np += profile[t] * profile[t];
+      return nv && np ? dot / Math.sqrt(nv * np) : 0;
+    }
+
+    /** Профиль вкусовых тегов по набору миксов (вес — доля компонента). Миксы без распознанных вкусов пропускаются. */
+    profileFromMixes(mixes) {
+      const profile = {};
+      let found = 0;
+      for (const m of mixes) {
+        const items = [], w = [];
+        for (const it of m.items) {
+          const d = this.findItem(it.label, it.flavor);
+          if (!d) continue;
+          items.push(d);
+          w.push((it.percent || 100 / m.items.length) / 100);
+        }
+        if (!items.length) continue;
+        found++;
+        const v = this._tagVec(items, w);
+        for (const t in v) profile[t] = (profile[t] || 0) + v[t];
+      }
+      return found && Object.keys(profile).length ? profile : null;
+    }
+
+    _rerank(mixes, profile, count, explore, rng) {
+      const scored = mixes.map((m, i) => ({ i, s: this._similarity(m.items, m.parts.map((p) => p / 100), profile) }));
+      const keep = Math.min(count, Math.max(1, Math.round(count * (1 - explore))));
+      const sorted = scored.slice().sort((a, b) => (b.s - a.s) || (a.i - b.i));
+      const top = sorted.slice(0, keep).map((x) => mixes[x.i]);
+      const restPool = sorted.slice(keep).map((x) => mixes[x.i]);
+      const extra = restPool.length && count > keep ? rng.sample(restPool, Math.min(count - keep, restPool.length)) : [];
+      return top.concat(extra);
+    }
+
     run(opts) {
       opts = opts || {};
       const rng = new PyRandom(opts.seed);
@@ -514,11 +574,14 @@
       const size = opts.size || null;
       const tag = opts.tag || null;
       const count = Math.max(1, Math.min(opts.count === undefined ? 5 : Math.trunc(opts.count), 20));
+      const profile = opts.profile || null;
+      const explore = Math.min(1, Math.max(0, opts.explore === undefined ? 0.3 : +opts.explore));
+      const want = profile ? Math.min(count * PREF_POOL, PREF_POOL_MAX) : count;
 
       const mixes = [];
       const seen = new Set();
       let attempts = 0;
-      while (mixes.length < count && attempts < count * 10) {
+      while (mixes.length < want && attempts < want * 10) {
         attempts++;
         const m = this.generateMix(db, rng, size, bold, tag);
         const uniqShorts = Array.from(new Set(m.items.map((it) => it.short))).sort();
@@ -528,9 +591,10 @@
         mixes.push(m);
       }
 
+      const picked = profile ? this._rerank(mixes, profile, count, explore, rng) : mixes;
       const out = [];
-      for (let i = 0; i < mixes.length; i++) {
-        const m = mixes[i];
+      for (let i = 0; i < picked.length; i++) {
+        const m = picked[i];
         const items = [];
         for (let j = 0; j < m.items.length; j++) {
           const it = m.items[j];
@@ -541,6 +605,7 @@
             flavor: it.flavor,
             description: (it.description || "").slice(0, 220),
             strength: it.strength || "",
+            tags: it.tagNames,
           });
         }
         out.push({

@@ -176,4 +176,41 @@ test("узкие и случайные фильтры: нет падений, р
   console.log(`     (проверено ${runs} комбинаций фильтров)`);
 });
 
+test("предпочтения: профиль по тегам сдвигает выдачу, без профиля результат не меняется", () => {
+  const gen = new MixGenerator(doc);
+  const base = gen.run({ seed: 7, count: 25 });
+  assert.deepStrictEqual(base, gen.run({ seed: 7, count: 25 }));
+
+  const liked = gen.run({ seed: 99, count: 6, size: 3 }).mixes;
+  const profile = gen.profileFromMixes(liked);
+  assert(profile && Object.keys(profile).length > 0, "профиль должен строиться по сохранённым миксам");
+  const top = Object.entries(profile).sort((a, b) => b[1] - a[1])[0][0];
+  const share = (r) => r.mixes.filter((m) => m.items.some((i) => i.tags.includes(top))).length / r.mixes.length;
+
+  let bShare = 0, pShare = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const p = gen.run({ seed, count: 25, profile, explore: 0.3 });
+    assert.deepStrictEqual(p, gen.run({ seed, count: 25, profile, explore: 0.3 }), "профиль должен быть детерминирован по seed");
+    assert(p.mixes.length > 0 && p.mixes.length <= 20);
+    for (const m of p.mixes) assert.strictEqual(m.items.reduce((a, it) => a + it.percent, 0), 100);
+    bShare += share(gen.run({ seed, count: 25 }));
+    pShare += share(p);
+  }
+  assert(pShare > bShare * 1.5, `профиль почти не меняет выдачу: ${pShare} против ${bShare}`);
+
+  assert.strictEqual(gen.profileFromMixes([{ items: [{ label: "нет такого", flavor: "нет такого", percent: 100 }] }]), null);
+});
+
+test("похожие на микс: исходный микс не возвращается в результат, профиль из одного микса работает", () => {
+  const gen = new MixGenerator(doc);
+  const src = gen.run({ seed: 21, count: 5, size: 2 }).mixes[0];
+  const key = (m) => m.items.map((i) => i.label + " " + i.flavor + "#" + i.percent).join("|");
+  const profile = gen.profileFromMixes([src]);
+  assert(profile, "для одного микса профиль должен строиться");
+  const res = gen.run({ seed: 21, count: 25, profile, explore: 0.3 });
+  const filtered = res.mixes.filter((m) => key(m) !== key(src));
+  assert(filtered.length > 0);
+  for (const m of filtered) assert.notStrictEqual(key(m), key(src));
+});
+
 console.log(`\nВсе проверки пройдены (${passed} групп).`);

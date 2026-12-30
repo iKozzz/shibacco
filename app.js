@@ -154,6 +154,7 @@
   const SVG_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
   const COPY_SVG = `<svg ${SVG_ATTRS}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
   const CHECK_SVG = `<svg ${SVG_ATTRS}><path d="M20 6 9 17l-5-5"/></svg>`;
+  const SIMILAR_SVG = `<svg ${SVG_ATTRS}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>`;
   const mixKey = (m) => {
     if (m._key) return m._key;
     const k = m.items.map((it) => it.label + " " + it.flavor + "#" + it.percent).join("|");
@@ -169,7 +170,25 @@
   let savedKeys = new Set(saved.map(mixKey));
   const isSaved = (m) => savedKeys.has(mixKey(m));
   const persistSaved = () => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch (e) {} };
-  function updateSavedCount() { const b = $("#savedCount"); b.hidden = !saved.length; b.textContent = saved.length; }
+  function updateSavedCount() { const b = $("#savedCount"); b.hidden = !saved.length; b.textContent = saved.length; updatePrefToggle(); }
+
+  const PREF_MIN = 5;
+  const PREF_KEY = "shibacco-prefs-on";
+  let prefWish = (() => { try { return localStorage.getItem(PREF_KEY) === "1"; } catch (e) { return false; } })();
+  function updatePrefToggle() {
+    const row = $("#prefRow"), box = $("#prefToggle"), hint = $("#prefHint");
+    row.hidden = !saved.length;
+    const need = PREF_MIN - saved.length;
+    const ready = need <= 0;
+    box.disabled = !ready;
+    box.checked = ready && prefWish;
+    hint.textContent = ready ? "" : `сохранено ${saved.length} из ${PREF_MIN}`;
+  }
+  $("#prefToggle").addEventListener("change", (e) => {
+    prefWish = e.target.checked;
+    try { localStorage.setItem(PREF_KEY, prefWish ? "1" : "0"); } catch (err) {}
+    haptic("soft");
+  });
 
   const STRENGTH_NUM = { "лёгкий": 1, "средний": 2, "крепкий": 3 };
   const NUM_STRENGTH = { 1: "лёгкий", 2: "средний", 3: "крепкий" };
@@ -204,13 +223,14 @@
     const filled = v === "saved" || isSaved(m);
     const heartLabel = filled ? "Убрать из сохранённых" : "Сохранить микс";
     const heart = `<button class="heart${filled ? " on" : ""}" data-key="${esc(key)}" aria-label="${heartLabel}" title="${heartLabel}">${HEART_SVG}</button>`;
+    const similar = `<button class="similar" data-key="${esc(key)}" data-view="${v}" aria-label="Похожие миксы" title="Похожие миксы">${SIMILAR_SVG}</button>`;
     const copyLabel = inTG ? "Поделиться" : "Скопировать микс";
     const copyBtn = `<button class="copy" data-key="${esc(key)}" data-view="${v}" aria-label="${copyLabel}" title="${copyLabel}">${COPY_SVG}</button>`;
     return `<article class="card${m.bold ? " isbold" : ""}" data-key="${esc(key)}">
       <div class="card-h"><h2 class="mixname">${name}</h2><div class="tags">${pills}${copyBtn}</div></div>
       <div class="bar">${bar}</div>
       ${comps}
-      <div class="card-f">${meta}<span class="card-actions">${heart}</span></div>
+      <div class="card-f">${meta}<span class="card-actions">${similar}${heart}</span></div>
     </article>`;
   }
 
@@ -312,9 +332,36 @@
     }, 1200);
   }
 
+  function findSimilar(key, view) {
+    if (!gen || busy) return;
+    const src = (view === "saved" ? saved : last).find((x) => mixKey(x) === key);
+    if (!src) return;
+    const profile = gen.profileFromMixes([src]);
+    if (!profile) { toast("Не удалось найти признаки микса"); return; }
+    busy = true; haptic("medium");
+    try {
+      const opts = currentOpts();
+      opts.profile = profile;
+      const res = gen.run(opts);
+      if (res.mixes) res.mixes = res.mixes.filter((m) => mixKey(m) !== key);
+      setView("gen");
+      renderGen(res);
+      if (last.length) scrollToListTop();
+      toast("Подобрали похожие миксы");
+    } catch (err) {
+      console.error(err);
+      toast("Не удалось подобрать похожие миксы");
+    } finally {
+      busy = false;
+      setReady("Ещё миксы", true);
+    }
+  }
+
   async function onCardClick(e) {
     const h = e.target.closest(".heart");
     if (h) { toggleSave(h.dataset.key); return; }
+    const sim = e.target.closest(".similar");
+    if (sim) { findSimilar(sim.dataset.key, sim.dataset.view); return; }
     const b = e.target.closest(".copy"); if (!b) return;
     const key = b.dataset.key;
     const list = b.dataset.view === "saved" ? saved : last;
@@ -331,18 +378,23 @@
   $("#results").addEventListener("click", onCardClick);
   $("#saved").addEventListener("click", onCardClick);
 
+  function currentOpts() {
+    return {
+      size: state.size ? +state.size : null,
+      style: state.style,
+      strength: state.strength,
+      tag: state.tag,
+      brands: [...state.brands],
+      count: 25,
+    };
+  }
+
   function generate() {
     if (!gen || busy) return;
     busy = true; haptic("medium");
     try {
-      const opts = {
-        size: state.size ? +state.size : null,
-        style: state.style,
-        strength: state.strength,
-        tag: state.tag,
-        brands: [...state.brands],
-        count: 25,
-      };
+      const opts = currentOpts();
+      if (prefWish && saved.length >= PREF_MIN) opts.profile = gen.profileFromMixes(saved);
       const res = gen.run(opts);
       setView("gen");
       renderGen(res);
